@@ -264,15 +264,8 @@ document.addEventListener('DOMContentLoaded', () => {
     defaultSelectIfNoState();
   });
 
-  window.addEventListener('beforeunload', saveState);
+//  window.addEventListener('beforeunload', saveState);
 });
-
-
-//// Run after Bokeh autoload finishes attaching the plot to the DOM
-//window.addEventListener('DOMContentLoaded', () => {
-//  // Let Bokeh mount first
-//  setTimeout(defaultSelectIfNoState, 3000); //FIXME 300
-//});
 
 
 // Attach events when the DOM is ready
