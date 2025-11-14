@@ -21,16 +21,21 @@
             <div id="title-section" class="d-flex justify-content-between">
                 <div>
                     <h1>Gravitational Waves Sensitivity Plotter</h1>
-                    <p id="subtitle" class="text-muted">Created by Francesco Muia, Andreas Ringwald and Carlos Tamarit. Code maintained by Carlos Tamarit. Credit for the data of the plots go the authors of <a href="https://arxiv.org/abs/2501.11723" target="_blank">arXiv:2501.11723</a>, whose results and figures are the basis of this plotter. How to cite: Muia, F., Ringwald, A., & Tamarit, C. (2025). High frequency gravitational wave plotter: Noise-equivalent strain. Zenodo. <a href="https://doi.org/10.5281/zenodo.15720342" target="_blank">https://doi.org/10.5281/zenodo.15720342</a></p>
+                    <p id="subtitle" class="text-muted">Created by Francesco Muia, Andreas Ringwald and Carlos
+                        Tamarit. Code maintained by Carlos Tamarit. Credit for the data of the plots go the authors of
+                        <a href="https://arxiv.org/abs/2501.11723" target="_blank">arXiv:2501.11723</a>, whose
+                        results and figures are the basis of this plotter. How to cite: Muia, F., Ringwald, A., &
+                        Tamarit, C. (2025). High frequency gravitational wave plotter: Noise-equivalent strain. Zenodo.
+                        <a href="https://doi.org/10.5281/zenodo.15720342" target="_blank">https://doi.org/10.5281/zenodo.15720342</a></p>
                 </div>
                 <div class="nav flex-column align-items-end ml-auto">
                     <a class="nav-link" href="https://github.com/ctamaritd/HFGWPlotter_Sh" target="_blank">GitHub</a>
                 </div>
             </div>
             {{ div | safe }}
-            {{script_bokeh_plot | safe }}
+            {{ script_bokeh_plot | safe }}
             <div id="comments-box" class="comments-box">
-            <!-- Comments will be displayed here -->
+                <!-- Comments will be displayed here -->
             </div>
         </div>
 
@@ -38,12 +43,11 @@
         <div class="col-md-4" id="controls-section">
             <table class="table table-bordered">
                 <thead>
-                 <tr>
+                <tr>
                     <th scope="col" colspan="3" class="text-center">Selection of experiments</th>
                 </tr>
                 </thead>
-
-                  <tr>
+                <tr>
                     <th scope="col">Running or completed</th>
                     <th scope="col">In active development</th>
                     <th scope="col">Proposed</th>
@@ -54,7 +58,8 @@
                         <!-- Existing experiments-->
                         {% for label in physics_category_dict.Existing %}
                         <div class="form-check">
-                            <input class="form-check-input" type="checkbox" value="{{ label }}" id="{{ label }}" onclick="updatePlot('{{ label }}'); updateComments(this)">
+                            <input class="form-check-input" type="checkbox" value="{{ label }}" id="{{ label }}"
+                                   onclick="updatePlot('{{ label }}'); updateComments(this)">
                             <label class="form-check-label" for="{{ label }}">
                                 {{ label }}
                             </label>
@@ -65,7 +70,8 @@
                         <!-- Experiments with ongoing efforts -->
                         {% for label in physics_category_dict.Ongoing %}
                         <div class="form-check">
-                            <input class="form-check-input" type="checkbox" value="{{ label }}" id="{{ label }}" onclick="updatePlot('{{ label }}'); updateComments(this)">
+                            <input class="form-check-input" type="checkbox" value="{{ label }}" id="{{ label }}"
+                                   onclick="updatePlot('{{ label }}'); updateComments(this)">
                             <label class="form-check-label" for="{{ label }}">
                                 {{ label }}
                             </label>
@@ -75,44 +81,80 @@
                     <td>
                         <!-- Proposed experiments -->
                         {% for label in physics_category_dict.Proposed %}
-                            {% if ('Your curve' not in label) %}
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" value="{{ label }}" id="{{ label }}" onclick="updatePlot('{{ label }}'); updateComments(this)">
-                                <label class="form-check-label" for="{{ label }}">
-                                    {{ label }}
-                                </label>
-                            </div>
-                            {% endif %}
+                        {% if not label.startswith('Your curve') %}
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="{{ label }}" id="{{ label }}"
+                                   onclick="updatePlot('{{ label }}'); updateComments(this)">
+                            <label class="form-check-label" for="{{ label }}">
+                                {{ label }}
+                            </label>
+                        </div>
+                        {% endif %}
                         {% endfor %}
                     </td>
                 </tr>
                 </tbody>
                 <tr>
-                 <th scope="col" colspan="3" class="text-center">
-                 <!-- User upload -->
-                        <h7>Upload your own curve! </h7>
-                 </th>
-                 <tbody>
-                 <tr>
+                    <th scope="col" colspan="3" class="text-center">
+                        <!-- User upload -->
+                        <h7>Upload your own curves!</h7>
+                    </th>
+                <tbody id="user-curves-section">
+                <!-- Predefined slots for up to three user curves.  Additional slots can be made visible via JS. -->
+                <tr id="user-curve-1" class="user-curve-row">
                     <td colspan="3">
-                     <div class="form-check">
-                    <input class="form-check-input" type="checkbox" value="Your curve" id="Your curve"
-                    onclick="updatePlot('Your curve'); updateComments(this)">
-                    <label class="form-check-label" for="Your curve">
-                    Your curve
-                    </label>
-                    </div>
-                        <h7>(*.csv, no header, pairs f [Hz], (S<sub>h</sub>)<sup>1/2</sup> [Hz<sup>−1/2</sup>])</h7>
-                        <form id="upload-form">
-                        <input type="file" name="csvfile" id="csvfile" accept=".csv">
-                        <button type="submit">Upload</button>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="Your curve" id="Your curve"
+                                   onclick="updatePlot('Your curve'); updateComments(this)">
+                            <label class="form-check-label" for="Your curve">
+                                Your curve
+                            </label>
+                        </div>
+                        <small>(*.csv, no header, pairs f [Hz], (S<sub>h</sub>)<sup>1/2</sup> [Hz<sup>−1/2</sup>])</small>
+                        <form class="upload-form" data-curve-index="1">
+                            <input type="file" name="csvfile" id="csvfile1" class="csvfile" accept=".csv">
+                            <button type="submit" class="btn btn-sm btn-primary">Upload</button>
+                        </form>
+                    </td>
+                </tr>
+                <tr id="user-curve-2" class="user-curve-row" style="display:none;">
+                    <td colspan="3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="Your curve 2" id="Your curve 2"
+                                   onclick="updatePlot('Your curve 2'); updateComments(this)">
+                            <label class="form-check-label" for="Your curve 2">
+                                Your curve 2
+                            </label>
+                        </div>
+                        <form class="upload-form" data-curve-index="2">
+                            <input type="file" name="csvfile" id="csvfile2" class="csvfile" accept=".csv">
+                            <button type="submit" class="btn btn-sm btn-primary">Upload</button>
+                        </form>
+                    </td>
+                </tr>
+                <tr id="user-curve-3" class="user-curve-row" style="display:none;">
+                    <td colspan="3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="Your curve 3" id="Your curve 3"
+                                   onclick="updatePlot('Your curve 3'); updateComments(this)">
+                            <label class="form-check-label" for="Your curve 3">
+                                Your curve 3
+                            </label>
+                        </div>
+                        <form class="upload-form" data-curve-index="3">
+                            <input type="file" name="csvfile" id="csvfile3" class="csvfile" accept=".csv">
+                            <button type="submit" class="btn btn-sm btn-primary">Upload</button>
                         </form>
                     </td>
                 </tr>
                 </tbody>
+                </tr>
             </table>
+            <div class="text-center mb-2">
+                <button id="add-curve-btn" class="btn btn-secondary btn-sm" type="button">Add another curve</button>
+            </div>
 
-            <!-- -->
+            <!-- Range and size sliders -->
             <div class="row">
                 <div class="col">
                     <!-- X Range Slider -->
@@ -147,8 +189,5 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.14.7/umd/popper.min.js"></script>
 <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/js/bootstrap.min.js"></script>
 <script src="{{ url_for('Shplot.static', filename='js/scripts.js') }}"></script>
-{{ bokeh_js | safe }}
-{{ script | safe }}
 </body>
 </html>
-
