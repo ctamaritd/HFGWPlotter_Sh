@@ -264,6 +264,14 @@ document.addEventListener('DOMContentLoaded', () => {
     defaultSelectIfNoState();
   });
 
+  const resetBtn = document.getElementById('reset-button');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      localStorage.removeItem('hfgw_state');
+      location.reload();
+  });
+}
+
 //  window.addEventListener('beforeunload', saveState);
 });
 
