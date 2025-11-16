@@ -28,6 +28,7 @@ from bokeh.models import (
 )
 
 
+
 @dataclass
 class Data:
     """Container for a single detector curve or user supplied curve.
@@ -56,6 +57,11 @@ class Data:
     label_angle: float
     label_color: str
     label_size: str
+    # Optional lower/upper envelopes for curves with (min, med, max)
+    # values at each frequency.  For single-valued curves these remain
+    # ``None`` and only ``y_coord`` is used.
+    y_min: np.ndarray | None = None
+    y_max: np.ndarray | None = None
 
     @staticmethod
     def load_data(
@@ -81,25 +87,25 @@ class Data:
         ----------
         file_path : str
             Path to the data file.  Supported formats include plain text
-            files (two columns) and CSV.  An empty string indicates a
-            user supplied curve for which fake placeholder data will be
-            generated until a real file is uploaded.
+            files and CSV.  An empty string indicates a user supplied
+            curve for which fake placeholder data will be generated
+            until a real file is uploaded.
         color, linewidth, linestyle, opacity, depth : object
             Visual properties for the curve.  These values are stored in
             the resulting :class:`Data` instance without modification.
         label, physics_category, curve_category, comment : str
             Metadata describing the curve.  ``comment`` may be ``None``.
         delta_x, delta_y, label_angle, label_color, label_size
-            Annotation parameters for the curve label.  The offsets
-            ``delta_x`` and ``delta_y`` specify the position of the
-            annotation relative to the curve's first point; if they are
-            ``None`` a default of the first x/y coordinate is used.
+            Annotation parameters for the curve label.
 
         Returns
         -------
         Data
             A new :class:`Data` object with loaded coordinates and
-            metadata.
+            metadata.  For curves that specify three values at each
+            frequency (min, med, max), the median is stored in
+            :attr:`y_coord` while the lower/upper envelopes are stored
+            in :attr:`y_min` and :attr:`y_max`.
         """
         # Default placeholder for user curves
         if not file_path or file_path.strip() == "":
@@ -109,33 +115,46 @@ class Data:
             x_coord = 10 ** np.linspace(-18, 21, 100)
             y_coord = np.full_like(x_coord, 1e-200, dtype=float)
             return Data(
-                x_coord,
-                y_coord,
-                color,
-                linewidth,
-                linestyle,
-                opacity,
-                depth,
-                label,
-                physics_category,
-                curve_category,
-                comment,
-                delta_x,
-                delta_y,
-                label_angle,
-                label_color,
-                label_size,
+                x_coord=x_coord,
+                y_coord=y_coord,
+                color=color,
+                linewidth=linewidth,
+                linestyle=linestyle,
+                opacity=opacity,
+                depth=depth,
+                label=label,
+                physics_category=physics_category,
+                curve_category=curve_category,
+                comment=comment,
+                delta_x=delta_x,
+                delta_y=delta_y,
+                label_angle=label_angle,
+                label_color=label_color,
+                label_size=label_size,
             )
+
+        # Defaults for optional envelopes
+        y_min = None
+        y_max = None
 
         # Load from plain text
         if file_path.lower().endswith(".txt"):
             data = np.loadtxt(file_path, dtype=float)
-            # Allow for single value or multi‑column data
+            # Allow for single value or multi-column data:
+            #   x   y                -> single valued
+            #   x   ymin ymed ymax   -> envelope + median
             if data.ndim >= 2:
-                x_coord, y_coord = data[:, 0], data[:, 1]
+                x_coord = data[:, 0].astype(float)
+                if data.shape[1] >= 4:
+                    y_min = data[:, 1].astype(float)
+                    y_coord = data[:, 2].astype(float)  # median
+                    y_max = data[:, 3].astype(float)
+                else:
+                    y_coord = data[:, 1].astype(float)
             else:
-                x_coord = np.array([data[0]])
-                y_coord = np.array([data[1]])
+                # Single row
+                x_coord = np.array([data[0]], dtype=float)
+                y_coord = np.array([data[1]], dtype=float)
         elif file_path.lower().endswith(".csv"):
             # Load and sort by x coordinate
             raw = np.genfromtxt(file_path, delimiter=",", dtype=None, encoding=None)
@@ -144,33 +163,45 @@ class Data:
                 raw = np.array([raw])
             raw = raw[np.argsort(raw[:, 0])]
             x_coord = raw[:, 0].astype(float)
-            y_coord = raw[:, 1].astype(float)
+            if raw.shape[1] >= 4:
+                y_min = raw[:, 1].astype(float)
+                y_coord = raw[:, 2].astype(float)  # median
+                y_max = raw[:, 3].astype(float)
+            else:
+                y_coord = raw[:, 1].astype(float)
             # Correct for MAGO data using angular frequency
             if label in {"MAGO", "MAGO (res)"}:
                 x_coord = (1.0 / (2.0 * np.pi)) * x_coord
-                y_coord = (1.0 / np.sqrt(2.0 * np.pi)) * y_coord
+                if y_min is not None and y_max is not None:
+                    y_min = (1.0 / np.sqrt(2.0 * np.pi)) * y_min
+                    y_coord = (1.0 / np.sqrt(2.0 * np.pi)) * y_coord
+                    y_max = (1.0 / np.sqrt(2.0 * np.pi)) * y_max
+                else:
+                    y_coord = (1.0 / np.sqrt(2.0 * np.pi)) * y_coord
         else:
             # Unknown format – treat as empty user curve
             x_coord = 10 ** np.linspace(-18, 21, 100)
             y_coord = np.full_like(x_coord, 1e-200, dtype=float)
 
         return Data(
-            x_coord,
-            y_coord,
-            color,
-            linewidth,
-            linestyle,
-            opacity,
-            depth,
-            label,
-            physics_category,
-            curve_category,
-            comment,
-            delta_x,
-            delta_y,
-            label_angle,
-            label_color,
-            label_size,
+            x_coord=x_coord,
+            y_coord=y_coord,
+            color=color,
+            linewidth=linewidth,
+            linestyle=linestyle,
+            opacity=opacity,
+            depth=depth,
+            label=label,
+            physics_category=physics_category,
+            curve_category=curve_category,
+            comment=comment,
+            delta_x=delta_x,
+            delta_y=delta_y,
+            label_angle=label_angle,
+            label_color=label_color,
+            label_size=label_size,
+            y_min=y_min,
+            y_max=y_max,
         )
 
 
@@ -469,13 +500,19 @@ def create_curves_dict(
             y_key = f"yCurve_{label}"
             xaux = data.x_coord
             yaux = data.y_coord
+            # Optional envelopes for min/max curves
+            y_min_aux = data.y_min
+            y_max_aux = data.y_max
             annot_x = data.delta_x if data.delta_x is not None else xaux[0]
             annot_y = data.delta_y if data.delta_y is not None else yaux[0]
-            # Pad curves to equal length
+            # Pad curves (and envelopes, if present) to equal length
             if len(xaux) < max_length_curves:
                 padding = max_length_curves - len(xaux)
                 xaux = np.concatenate([xaux, np.full(padding, xaux[-1])])
                 yaux = np.concatenate([yaux, np.full(padding, yaux[-1])])
+                if y_min_aux is not None and y_max_aux is not None:
+                    y_min_aux = np.concatenate([y_min_aux, np.full(padding, y_min_aux[-1])])
+                    y_max_aux = np.concatenate([y_max_aux, np.full(padding, y_max_aux[-1])])
             curves_dict[label] = {
                 x_key: xaux,
                 y_key: yaux,
@@ -490,6 +527,13 @@ def create_curves_dict(
                 label_color_key: data.label_color,
                 label_size_key: data.label_size,
             }
+            # If we have a (min, med, max) envelope, store padded copies
+            # for later plotting of a semi-transparent band.
+            if y_min_aux is not None and y_max_aux is not None:
+                y_min_key = f"yCurve_min_{label}"
+                y_max_key = f"yCurve_max_{label}"
+                curves_dict[label][y_min_key] = y_min_aux
+                curves_dict[label][y_max_key] = y_max_aux
         elif category == "Areas":
             # Areas are shaded regions defined by two y arrays; the second
             # array extends to a very large value above the plot.
@@ -705,6 +749,28 @@ def add_curves_to_plot(
             y_key = f"yCurve_{label}"
             plot_source_curves.add(data[x_key], x_key)
             plot_source_curves.add(data[y_key], y_key)
+
+            # If this curve carries an uncertainty envelope (min/med/max),
+            # add the corresponding columns to the data source and draw a
+            # semi-transparent band before the median line.
+            y_min_key = f"yCurve_min_{label}"
+            y_max_key = f"yCurve_max_{label}"
+            if y_min_key in data and y_max_key in data:
+                plot_source_curves.add(data[y_min_key], y_min_key)
+                plot_source_curves.add(data[y_max_key], y_max_key)
+                fig.varea(
+                    x=x_key,
+                    y1=y_min_key,
+                    y2=y_max_key,
+                    source=plot_source_curves,
+                    color=data[color_key],
+                    alpha=data[opacity_key] * 0.3,
+                    level=data[depth_key],
+                    name=f"{label}_band",
+                    visible=visible_default,
+                )
+
+            # Draw the central (median) curve as usual
             fig.line(
                 x=x_key,
                 y=y_key,
@@ -717,6 +783,23 @@ def add_curves_to_plot(
                 name=label,
                 visible=visible_default,
             )
+#        elif curve_category == "Curves":
+#            x_key = f"xCurve_{label}"
+#            y_key = f"yCurve_{label}"
+#            plot_source_curves.add(data[x_key], x_key)
+#            plot_source_curves.add(data[y_key], y_key)
+#            fig.line(
+#                x=x_key,
+#                y=y_key,
+#                source=plot_source_curves,
+#                color=data[color_key],
+#                line_width=data[linewidth_key],
+#                line_dash=data[linestyle_key],
+#                line_alpha=data[opacity_key],
+#                level=data[depth_key],
+#                name=label,
+#                visible=visible_default,
+#            )
         elif curve_category == "Areas":
             x_key = f"x_{label}"
             y_key = f"y_{label}"

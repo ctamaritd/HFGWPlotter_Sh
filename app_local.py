@@ -284,15 +284,31 @@ def bokeh_plot_app(doc):
     user_update_callbacks = {}
 
     # Called when a user selects a new colour for a curve
+    # Called when a user chooses a different colour
     def make_user_color_callback(label):
         def cb(attr, old, new):
             nonlocal annotation_source
-            line = fig.select(name=label)[0]
-            line.glyph.line_color = new
+
+            # Update the main line colour
+            line_renderers = fig.select(name=label)
+            if line_renderers:
+                line = line_renderers[0]
+                line.glyph.line_color = new
+
+            # If there is an uncertainty band for this curve, update its colour too
+            band_name = f"{label}_band"
+            band_renderers = fig.select(name=band_name)
+            if band_renderers:
+                band = band_renderers[0]
+                # varea uses fill_color for the band
+                band.glyph.fill_color = new
+
+            # Update the annotation (label) colour stored in annotation_source
             new_data_annotation = dict(annotation_source.data)
-            label_color_key = f'label_color_{label}'
-            new_data_annotation[label_color_key ] = [new]
+            label_color_key = f"label_color_{label}"
+            new_data_annotation[label_color_key] = [new]
             annotation_source.data = new_data_annotation
+
         return cb
 
     # Called when a user chooses a different line style
@@ -399,67 +415,223 @@ def bokeh_plot_app(doc):
     # a file is longer than the current maximum length, the other curves are
     # padded so that array lengths match.
     def update_from_external_csv():
-        nonlocal plot_source_curves, curves_dict, last_modified
+        nonlocal plot_source_curves, curves_dict, last_modified, fig
         updated = False
+
         for idx, path in enumerate(csv_files):
-            if os.path.exists(path):
-                stat = os.stat(path)
-                if last_modified[path] is None or stat.st_mtime > last_modified[path]:
-                    last_modified[path] = stat.st_mtime
-                    updated = True
-                    try:
-                        df = pd.read_csv(path, header=None, names=['x','y'])
-                        if 'x' in df.columns and 'y' in df.columns:
-                            xuser = df['x']; yuser = df['y']
-                            lenCSV = len(xuser)
-                            label = f"Your curve {idx+1}" if idx > 0 else 'Your curve'
-                            # Ensure an entry exists in curves_dict for this label
-                            if label not in curves_dict:
-                                # Initialise with bogus data
-                                curves_dict[label] = {f'xCurve_{label}': xuser, f'yCurve_{label}': yuser,
-                                    f'color_{label}': 'darkred', f'linewidth_{label}': 3,
-                                    f'linestyle_{label}': 'solid', f'opacity_{label}': 1, f'depth_{label}': 'glyph',
-                                    f'annotation_x_{label}': xuser.iloc[0] if lenCSV else 0,
-                                    f'annotation_y_{label}': yuser.iloc[0] if lenCSV else 0,
-                                    f'label_angle_{label}': 0, f'label_color_{label}': 'darkred', f'label_size_{label}': '9pt'}
-                            lenDict = len(curves_dict[label][f'xCurve_{label}']) if f'xCurve_{label}' in curves_dict[label] else 0
-                            # If length of CSV <= current max length, refill
-                            if lenDict >= lenCSV:
-                                nextra = lenDict - lenCSV
-                                x_key = f'xCurve_{label}'; y_key = f'yCurve_{label}'
-                                if nextra > 0:
-                                    xextra = np.array([ xuser[lenCSV-1] for _ in range(nextra) ])
-                                    yextra = np.array([ yuser[lenCSV-1] for _ in range(nextra) ])
-                                    xuser = np.concatenate([xuser,xextra]); yuser = np.concatenate([yuser,yextra])
-                                curves_dict[label][x_key] = xuser; curves_dict[label][y_key] = yuser
-                                plot_source_curves.data[x_key] = xuser; plot_source_curves.data[y_key] = yuser
-                            else:
-                                new_data_curves = {}
-                                nextra =  lenCSV - lenDict
-                                for lbl, data in curves_dict.items():
-                                    # Determine the category of the curve
-                                    category = None
-                                    for cat, labels in curve_category_dict.items():
-                                        if lbl in labels:
-                                            category = cat; break
-                                    if category == 'Curves':
-                                        if 'Your curve' not in lbl:
-                                            x_key = f'xCurve_{lbl}'; y_key = f'yCurve_{lbl}'
-                                            xaux = data[x_key]; yaux = data[y_key]
-                                            xextra = np.array([ xaux[lenDict-1] for _ in range(nextra) ])
-                                            yextra = np.array([ yaux[lenDict-1] for _ in range(nextra) ])
-                                            xaux = np.concatenate([xaux,xextra]); yaux = np.concatenate([yaux,yextra])
-                                            curves_dict[lbl][x_key] = xaux; curves_dict[lbl][y_key] = yaux
-                                            new_data_curves[x_key] = xaux; new_data_curves[y_key] = yaux
-                                        if lbl == label:
-                                            x_key = f'xCurve_{lbl}'; y_key = f'yCurve_{lbl}'
-                                            curves_dict[lbl][x_key] = xuser; curves_dict[lbl][y_key] = yuser
-                                            new_data_curves[x_key] = xuser; new_data_curves[y_key] = yuser
-                                plot_source_curves.data = new_data_curves
-                            print(f"CSV loaded for session {session_id}: {path}")
-                    except Exception as e:
-                        print(f"Error reading CSV {path}: {e}")
-        # No need to update if nothing changed
+            if not os.path.exists(path):
+                continue
+
+            stat = os.stat(path)
+            if last_modified[path] is not None and stat.st_mtime <= last_modified[path]:
+                continue
+
+            last_modified[path] = stat.st_mtime
+            updated = True
+
+            try:
+                # Read CSV without assuming number of columns
+                df = pd.read_csv(path, header=None)
+                ncols = df.shape[1]
+
+                if ncols >= 4:
+                    # New format: x, y_min, y_med, y_max
+                    df = df.iloc[:, :4]
+                    df.columns = ["x", "y_min", "y_med", "y_max"]
+                    has_envelope = True
+                elif ncols >= 2:
+                    # Old format: x, y
+                    df = df.iloc[:, :2]
+                    df.columns = ["x", "y"]
+                    has_envelope = False
+                else:
+                    print(f"CSV {path} has too few columns (n={ncols}), ignoring.")
+                    continue
+
+                xuser = df["x"].to_numpy()
+                lenCSV = len(xuser)
+
+                if has_envelope:
+                    y_med = df["y_med"].to_numpy()
+                    y_min = df["y_min"].to_numpy()
+                    y_max = df["y_max"].to_numpy()
+                else:
+                    y_med = df[df.columns[-1]].to_numpy()
+                    y_min = None
+                    y_max = None
+
+                # This is the label used in curves_dict and in the figure
+                label = f"Your curve {idx+1}" if idx > 0 else "Your curve"
+
+                x_key = f"xCurve_{label}"
+                y_key = f"yCurve_{label}"
+                y_min_key = f"yCurve_min_{label}"
+                y_max_key = f"yCurve_max_{label}"
+
+                color_key = f"color_{label}"
+                linewidth_key = f"linewidth_{label}"
+                linestyle_key = f"linestyle_{label}"
+                opacity_key = f"opacity_{label}"
+                depth_key = f"depth_{label}"
+                annotation_x_key = f"annotation_x_{label}"
+                annotation_y_key = f"annotation_y_{label}"
+                label_angle_key = f"label_angle_{label}"
+                label_color_key = f"label_color_{label}"
+                label_size_key = f"label_size_{label}"
+
+                # Ensure an entry exists in curves_dict for this label
+                if label not in curves_dict:
+                    # Initialise with basic visual properties for the user curve
+                    curves_dict[label] = {
+                        x_key: xuser,
+                        y_key: y_med,
+                        color_key: "darkred",
+                        linewidth_key: 3,
+                        linestyle_key: "solid",
+                        opacity_key: 1.0,
+                        depth_key: "glyph",
+                        annotation_x_key: xuser[0] if lenCSV else 0,
+                        annotation_y_key: y_med[0] if lenCSV else 0,
+                        label_angle_key: 0.0,
+                        label_color_key: "darkred",
+                        label_size_key: "9pt",
+                    }
+                    # If the uploaded file has an envelope, store it as well
+                    if has_envelope:
+                        curves_dict[label][y_min_key] = y_min
+                        curves_dict[label][y_max_key] = y_max
+
+                lenDict = len(curves_dict[label][x_key]) if x_key in curves_dict[label] else 0
+
+                # ------------------------------------------------------------------
+                # Case 1: CSV length <= current max length -> pad uploaded curve
+                # ------------------------------------------------------------------
+                if lenDict >= lenCSV:
+                    nextra = lenDict - lenCSV
+                    if nextra > 0:
+                        xextra = np.full(nextra, xuser[-1])
+                        yextra = np.full(nextra, y_med[-1])
+                        xuser = np.concatenate([xuser, xextra])
+                        y_med = np.concatenate([y_med, yextra])
+                        if has_envelope:
+                            y_min_extra = np.full(nextra, y_min[-1])
+                            y_max_extra = np.full(nextra, y_max[-1])
+                            y_min = np.concatenate([y_min, y_min_extra])
+                            y_max = np.concatenate([y_max, y_max_extra])
+
+                    curves_dict[label][x_key] = xuser
+                    curves_dict[label][y_key] = y_med
+                    plot_source_curves.data[x_key] = xuser
+                    plot_source_curves.data[y_key] = y_med
+
+                    if has_envelope:
+                        curves_dict[label][y_min_key] = y_min
+                        curves_dict[label][y_max_key] = y_max
+                        plot_source_curves.data[y_min_key] = y_min
+                        plot_source_curves.data[y_max_key] = y_max
+
+                # ------------------------------------------------------------------
+                # Case 2: CSV length > current max length -> extend all Curves
+                # ------------------------------------------------------------------
+                else:
+                    new_data_curves = {}
+                    nextra = lenCSV - lenDict
+
+                    for lbl, data in curves_dict.items():
+                        # Determine the category of the curve
+                        category = None
+                        for cat, labels in curve_category_dict.items():
+                            if lbl in labels:
+                                category = cat
+                                break
+
+                        if category == "Curves":
+                            x_key_lbl = f"xCurve_{lbl}"
+                            y_key_lbl = f"yCurve_{lbl}"
+                            y_min_key_lbl = f"yCurve_min_{lbl}"
+                            y_max_key_lbl = f"yCurve_max_{lbl}"
+
+                            if "Your curve" not in lbl:
+                                # Extend non-user curves
+                                xaux = data[x_key_lbl]
+                                yaux = data[y_key_lbl]
+                                xextra = np.full(nextra, xaux[lenDict - 1])
+                                yextra = np.full(nextra, yaux[lenDict - 1])
+                                xaux = np.concatenate([xaux, xextra])
+                                yaux = np.concatenate([yaux, yextra])
+                                curves_dict[lbl][x_key_lbl] = xaux
+                                curves_dict[lbl][y_key_lbl] = yaux
+                                new_data_curves[x_key_lbl] = xaux
+                                new_data_curves[y_key_lbl] = yaux
+
+                                # If this curve has an envelope, extend it too
+                                if y_min_key_lbl in data and y_max_key_lbl in data:
+                                    y_min_aux = data[y_min_key_lbl]
+                                    y_max_aux = data[y_max_key_lbl]
+                                    y_min_extra = np.full(nextra, y_min_aux[lenDict - 1])
+                                    y_max_extra = np.full(nextra, y_max_aux[lenDict - 1])
+                                    y_min_aux = np.concatenate([y_min_aux, y_min_extra])
+                                    y_max_aux = np.concatenate([y_max_aux, y_max_extra])
+                                    curves_dict[lbl][y_min_key_lbl] = y_min_aux
+                                    curves_dict[lbl][y_max_key_lbl] = y_max_aux
+                                    new_data_curves[y_min_key_lbl] = y_min_aux
+                                    new_data_curves[y_max_key_lbl] = y_max_aux
+
+                            # For the current user curve, store the uploaded data
+                            if lbl == label:
+                                curves_dict[lbl][x_key] = xuser
+                                curves_dict[lbl][y_key] = y_med
+                                new_data_curves[x_key] = xuser
+                                new_data_curves[y_key] = y_med
+                                if has_envelope:
+                                    curves_dict[lbl][y_min_key] = y_min
+                                    curves_dict[lbl][y_max_key] = y_max
+                                    new_data_curves[y_min_key] = y_min
+                                    new_data_curves[y_max_key] = y_max
+
+                    plot_source_curves.data = new_data_curves
+
+                # ------------------------------------------------------------------
+                # Create or toggle the band glyph for this user curve
+                # ------------------------------------------------------------------
+                band_name = f"{label}_band"
+                band_renderers = fig.select(name=band_name)
+
+                if has_envelope:
+                    # Ensure we have CDS columns for the band
+                    if y_min_key not in plot_source_curves.data:
+                        plot_source_curves.data[y_min_key] = curves_dict[label][y_min_key]
+                    if y_max_key not in plot_source_curves.data:
+                        plot_source_curves.data[y_max_key] = curves_dict[label][y_max_key]
+
+                    # Create the varea glyph if it doesn't exist yet
+                    if not band_renderers:
+                        fig.varea(
+                            x=x_key,
+                            y1=y_min_key,
+                            y2=y_max_key,
+                            source=plot_source_curves,
+                            color=curves_dict[label][color_key],
+                            alpha=curves_dict[label][opacity_key] * 0.3,
+                            level=curves_dict[label][depth_key],
+                            name=band_name,
+                            visible=True,
+                        )
+                    else:
+                        # Just make sure it's visible if it already exists
+                        band_renderers[0].visible = True
+                else:
+                    # No envelope in this upload: hide the band if it exists
+                    if band_renderers:
+                        band_renderers[0].visible = False
+
+                print(f"CSV loaded for session {session_id}: {path}")
+
+            except Exception as e:
+                print(f"Error reading CSV {path}: {e}")
+        # If 'updated' is False, there is nothing to do this cycle
+
+    # periodically check for updated curve data
     doc.add_periodic_callback(update_from_external_csv, 2000)
 
     # Clean up uploaded files when session ends

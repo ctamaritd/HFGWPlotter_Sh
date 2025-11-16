@@ -267,12 +267,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const resetBtn = document.getElementById('reset-button');
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
+      window.removeEventListener('beforeunload', saveState);
+                                        // prevent new save upon realod
       localStorage.removeItem('hfgw_state');
       location.reload();
-  });
-}
-
-//  window.addEventListener('beforeunload', saveState);
+    });
+  }
 });
 
 
@@ -320,10 +320,7 @@ document.addEventListener("DOMContentLoaded", function () {
             alert('No additional slots available.');
         });
     }
-    // Defer restoring state until after Bokeh has initialised
-//    setTimeout(function () {
-//        restoreState();
-//    }, 1000);
+
     // Save state when leaving the page
-//    window.addEventListener('beforeunload', saveState);
+    window.addEventListener('beforeunload', saveState);
 });
