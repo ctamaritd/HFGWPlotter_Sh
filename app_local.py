@@ -345,6 +345,7 @@ def bokeh_plot_app(doc):
         def cb(attr, old, new):
             nonlocal annotation_source, curves_dict
             annotation_x_key = f'annotation_x_{label}'
+            print(label, annotation_x_key) # FIXME
             curves_dict[label][annotation_x_key] = 10.**new
             new_data_annotation = dict(annotation_source.data)
             new_data_annotation[annotation_x_key] = [10.**new]
@@ -380,29 +381,82 @@ def bokeh_plot_app(doc):
     # a layout containing the controls and registers callbacks.
     def create_user_panel(label):
         # Each panel contains colour picker, line style selector and basic annotation controls
-        color_picker = ColorPicker(title=f"Colour for {label}", color='darkred')
+        color_picker = ColorPicker(
+            title=f"Colour for {label}",
+            color="darkred",
+            name=f"color_{label}",
+        )
         # The final option corresponds to the ``dotdash`` pattern understood by Bokeh.
-        style_selector = RadioButtonGroup(labels=["solid","dashed","dotted","dotdash"], active=0)
-        label_input = TextInput(title=f"Label for {label}", value=label)
-        label_size_input = TextInput(title=f"Label size for {label}", value="9pt")
-        label_x = Slider(title=f"x coord for {label}", start=-18., end=20., step=0.1, value=-18,
-            format=CustomJSTickFormatter(code="return ((Math.pow(10,tick)).toExponential(0))"))
-        label_y = Slider(title=f"y coord for {label}", start=-42., end=-12., step=0.1, value=-30,
-            format=CustomJSTickFormatter(code="return ((Math.pow(10,tick)).toExponential(0))"))
-        label_angle_slider = Slider(title=f"angle for {label}", start=-np.pi, end=np.pi, step=0.01, value=0.,
-            format=CustomJSTickFormatter(code="return (tick * 180 / Math.PI).toFixed(0) + \"\u00B0\";"))
-        # Register callbacks
-        color_picker.on_change('color', make_user_color_callback(label))
-        style_selector.on_change('active', make_user_style_callback(label))
-        label_input.on_change('value', make_user_label_callback(label))
-        label_size_input.on_change('value', make_user_label_size_callback(label))
-        label_x.on_change('value', make_user_label_x_callback(label))
-        label_y.on_change('value', make_user_label_y_callback(label))
-        label_angle_slider.on_change('value', make_user_label_angle_callback(label))
-        # Build panel layout; initially hidden until the checkbox is selected
-        panel = column(Div(text=f"<h1>Customize {label}</h1>"), color_picker, style_selector,
-                       label_input, label_size_input, label_x, label_y, label_angle_slider,
-                       visible=False, name=f"panel2_{label}")
+        style_selector = RadioButtonGroup(
+            labels=["solid", "dashed", "dotted", "dotdash"],
+            active=0,
+            name=f"style_{label}",
+        )
+        label_input = TextInput(
+            title=f"Label for {label}",
+            value=label,
+            name=f"label_text_{label}",
+        )
+        label_size_input = TextInput(
+            title=f"Label size for {label}",
+            value="9pt",
+            name=f"label_size_{label}",
+        )
+        label_x = Slider(
+            title=f"x coord for {label}",
+            start=-18.0,
+            end=20.0,
+            step=0.1,
+            value=-18.0,
+            format=CustomJSTickFormatter(
+                code="return ((Math.pow(10,tick)).toExponential(0))"
+            ),
+            name=f"label_x_{label}",
+        )
+        label_y = Slider(
+            title=f"y coord for {label}",
+            start=-42.0,
+            end=-12.0,
+            step=0.1,
+            value=-30.0,
+            format=CustomJSTickFormatter(
+                code="return ((Math.pow(10,tick)).toExponential(0))"
+            ),
+            name=f"label_y_{label}",
+        )
+        label_angle_slider = Slider(
+            title=f"angle for {label}",
+            start=-np.pi,
+            end=np.pi,
+            step=0.01,
+            value=0.0,
+            format=CustomJSTickFormatter(
+                code='return (tick * 180 / Math.PI).toFixed(0) + "°";'
+            ),
+            name=f"label_angle_{label}",
+        )
+
+        # Register callbacks (unchanged)
+        color_picker.on_change("color", make_user_color_callback(label))
+        style_selector.on_change("active", make_user_style_callback(label))
+        label_input.on_change("value", make_user_label_callback(label))
+        label_size_input.on_change("value", make_user_label_size_callback(label))
+        label_x.on_change("value", make_user_label_x_callback(label))
+        label_y.on_change("value", make_user_label_y_callback(label))
+        label_angle_slider.on_change("value", make_user_label_angle_callback(label))
+
+        panel = column(
+            Div(text=f"<h1>Customize {label}</h1>"),
+            color_picker,
+            style_selector,
+            label_input,
+            label_size_input,
+            label_x,
+            label_y,
+            label_angle_slider,
+            visible=False,
+            name=f"panel2_{label}",
+        )
         return panel
 
     # Create user panels for up to three user curves
@@ -596,7 +650,9 @@ def bokeh_plot_app(doc):
                 # ------------------------------------------------------------------
                 band_name = f"{label}_band"
                 band_renderers = fig.select(name=band_name)
-
+                # check line visibility to determine band visibility
+                line_renderers = fig.select(name=label)
+                line_visible = bool(line_renderers and line_renderers[0].visible)
                 if has_envelope:
                     # Ensure we have CDS columns for the band
                     if y_min_key not in plot_source_curves.data:
@@ -615,11 +671,11 @@ def bokeh_plot_app(doc):
                             alpha=curves_dict[label][opacity_key] * 0.3,
                             level=curves_dict[label][depth_key],
                             name=band_name,
-                            visible=True,
+                            visible=line_visible,
                         )
                     else:
-                        # Just make sure it's visible if it already exists
-                        band_renderers[0].visible = True
+                        # Just make sure it's still invisible if it already exists
+                        band_renderers[0].visible = line_visible
                 else:
                     # No envelope in this upload: hide the band if it exists
                     if band_renderers:
